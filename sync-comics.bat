@@ -7,8 +7,8 @@ REM - Only synchronizes .jpg files under DCIM\Comics
 REM - Silently skips files that already exist under DCIM\Comics
 REM - Creates new directories under DCIM\Comics as needed
 REM - Reports same-named folders directly under DCIM without using them
-REM - Leaves phone-only .jpg files in place unless --move-orphans is passed
-REM - With --move-orphans, moves phone-only .jpg files/directories to 'Purchased'
+REM - Moves phone-only .jpg files/directories to 'Purchased' by default
+REM - Use --keep-orphans to leave phone-only .jpg files in place
 REM - With --count n, stops after n planned or real phone filesystem changes
 REM - Empty directories require manual deletion (MTP limitation)
 REM - Excludes 'Purchased' folder from sync
@@ -28,6 +28,11 @@ if /I "%~1"=="--dry-run" (
 )
 if /I "%~1"=="--move-orphans" (
     set "EXTRA_ARGS=!EXTRA_ARGS! -MoveOrphans"
+    shift
+    goto parse_args
+)
+if /I "%~1"=="--keep-orphans" (
+    set "EXTRA_ARGS=!EXTRA_ARGS! -KeepOrphans"
     shift
     goto parse_args
 )
@@ -56,14 +61,15 @@ echo Local Path: %LOCAL_PATH%
 if not "%EXTRA_ARGS%"=="" echo Options:%EXTRA_ARGS%
 echo.
 echo This script will:
-echo  1. Leave phone-only .jpg files in place unless --move-orphans is passed
-echo  2. Create new directories as needed
-echo  3. Copy only new .jpg files to phone
-echo  4. Skip existing files under DCIM\Comics (silent)
-echo  5. Ignore all non-.jpg files
-echo  6. List empty directories at the end
-echo  7. Report same-named folders directly under DCIM as stale
-echo  8. Stop after --count filesystem changes when --count is passed
+echo  1. Move phone-only .jpg files/directories to Purchased by default
+echo  2. Use --keep-orphans to leave phone-only .jpg files in place
+echo  3. Create new directories as needed
+echo  4. Copy only new .jpg files to phone
+echo  5. Skip existing files under DCIM\Comics (silent)
+echo  6. Ignore all non-.jpg files
+echo  7. List empty directories at the end
+echo  8. Report same-named folders directly under DCIM as stale
+echo  9. Stop after --count filesystem changes when --count is passed
 echo.
 echo Note: Empty directories are not deleted automatically
 echo.

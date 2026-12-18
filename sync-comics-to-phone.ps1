@@ -15,7 +15,10 @@ param(
     [switch]$DryRun,
 
     [Parameter(Mandatory=$false)]
-    [switch]$MoveOrphans,
+    [switch]$MoveOrphans = $true,
+
+    [Parameter(Mandatory=$false)]
+    [switch]$KeepOrphans,
 
     [Parameter(Mandatory=$false)]
     [ValidateRange(0, [int]::MaxValue)]
@@ -25,6 +28,10 @@ param(
 $scriptRoot = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 if ([string]::IsNullOrWhiteSpace($LocalPath)) {
     $LocalPath = Join-Path $scriptRoot "pictures"
+}
+
+if ($KeepOrphans) {
+    $MoveOrphans = $false
 }
 
 # Validate local path exists

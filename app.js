@@ -161,11 +161,11 @@ function isCloudflareChallenge(html)
     if (!html) {
         return false;
     }
-    if (isCollectionPage(html)) {
+    const $ = cheerio.load(html);
+    if (collectionHeading($).length || $('div .thumbnail img').length) {
         return false;
     }
 
-    const $ = cheerio.load(html);
     const title = $('title').text().trim().toLowerCase();
     const bodyText = $('body').text().replace(/\s+/g, ' ').trim().toLowerCase();
     const lowerHtml = html.toLowerCase();
@@ -179,11 +179,12 @@ function isCloudflareChallenge(html)
         (lowerHtml.indexOf('cf-turnstile') !== -1 && bodyText.indexOf('verify') !== -1 && bodyText.indexOf('cloudflare') !== -1);
 }
 
-function isCollectionPage(html)
+function collectionHeading($)
 {
-    const $ = cheerio.load(html || '');
-    const h1Text = $('h1').text();
-    return /Collection Details:/i.test(h1Text) || $('div .thumbnail img').length > 0;
+    return $('nav > div:first-child, h1').filter(function()
+    {
+        return /^Collection Details:/i.test($(this).text().trim());
+    }).first();
 }
 
 function isLoginPage(page, html)
@@ -417,28 +418,31 @@ function processCollection(collection, next)
 function processPage(collection, page, html)
 {
     const $ = cheerio.load(html);
-    var activeListItems = $('ul.pagination li.active');
-    var pageNum = 1;
-    if (activeListItems.length > 0)
-        pageNum = parseInt($(activeListItems[0]).text());
-    if (page !== pageNum)
-        return false;
+    const heading = collectionHeading($);
+    const headingText = heading.text().trim();
+    const title = /^Collection Details:\s*(.+?)(?:\s*\/|$)/is.exec(headingText);
+    if (!title) {
+        throw new Error('Could not find the collection title on page ' + page);
+    }
+
+    const legacy = heading.is('h1');
+    const pagination = legacy ? $('ul.pagination').not('.pull-right').first() : heading.parent();
+    const activePage = pagination.find(legacy ? 'li.active' : 'span.navigation-bar-box-link').filter(function()
+    {
+        return /^\d+$/.test($(this).text().trim());
+    }).first();
+    const currentPage = legacy && !pagination.length ? 1 : Number(activePage.text().trim());
+    if (page !== currentPage) {
+        throw new Error('Could not verify page ' + page + ' of ' + headingText);
+    }
+
+    const grid = $('table.border + div.flex.flex-wrap.gap-1');
+    if (!legacy && grid.length !== 1) {
+        throw new Error('Could not find the collection cover grid on page ' + page);
+    }
 
     if (collection.remoteName.length === 0) {
-        var h1 = $('h1');
-        if (h1.length === 0) {
-            console.log('Malformed collection ' + collection.url + '; no h1 found');
-            return false;
-        }
-
-        var h1Text = h1.text().trim();
-        var tmp = /Collection Details:\s*(.+?)(?:\s*\/|$)/s.exec(h1Text);
-        if (!tmp) {
-            console.log('ERROR: Could not parse collection name from H1:', h1Text);
-            return false;
-        }
-
-        collection.remoteName = tmp[1].trim().replace(/[?:]/g, '');
+        collection.remoteName = title[1].trim().replace(/[?:]/g, '');
         if (collection.name.length === 0) {
             collection.name = collection.remoteName;
             collection.dir = path.join(collection.baseDir, collection.name);
@@ -446,29 +450,39 @@ function processPage(collection, page, html)
         console.log('Collection: ' + collection.name);
     }
 
-    $('div .thumbnail').each(function(index, elem)
+    const cards = legacy ? $('div .thumbnail') : grid.children();
+    cards.each(function()
     {
-        var imgElem = $(this).find('img')[0];
-        if (!imgElem || !imgElem.attribs || !imgElem.attribs['src']) {
-            return;
-        }
-        var url = imgElem.attribs['src'];
-        if (/noupload/.test(url))
-            return;
-
-        if (/nocover/.test(url)) {
-            url = 'https://files1.comics.org/static/img/nocover_large.png';
+        const card = $(this);
+        let src;
+        let issueName;
+        if (legacy) {
+            src = card.find('img').first().attr('src');
+            issueName = card.find('.caption').text().trim();
         } else {
-            // Handle URLs that might not have a query string
-            var urlMatch = /^(.*?)(\?|$)/.exec(url);
-            if (urlMatch) {
-                url = urlMatch[1].replace('/w100', '/w400');
+            // The grid puts the cover and issue name in adjacent cells linking to the same item.
+            const cover = card.children().first().children('a[href]');
+            const issue = cover.parent().next().children('a[href]');
+            src = cover.children('img').attr('src');
+            issueName = issue.text().trim();
+            if (!src || !issueName || cover.attr('href') !== issue.attr('href')) {
+                throw new Error('Could not read a cover card on page ' + page);
             }
         }
 
-        var issueName = $(this).find('div .caption').text().trim();
-        if (!issueName) {
+        if (!src || !issueName || /noupload/.test(src)) {
             return;
+        }
+
+        let url;
+        if (/nocover/.test(src)) {
+            url = 'https://files1.comics.org/static/img/nocover_large.png';
+        } else {
+            const coverUrl = new URL(src, collection.url);
+            coverUrl.search = '';
+            // The current layout uses w100 for covers with restricted display.
+            coverUrl.pathname = coverUrl.pathname.replace(legacy ? '/w100/' : '/w200/', '/w400/');
+            url = coverUrl.href;
         }
 
         var pieces = /^(.*[^\s])\s+\(.* ([0-9]+) series\)\s+#([-0-9]+)/.exec(issueName);
@@ -487,8 +501,11 @@ function processPage(collection, page, html)
         name = name.replace(/ /g, '').replace(/The/g, '').replace(/[?:/'";&*$^{}[\]|\\<>]/g, '');
         collection.covers.push([name + '.jpg', url]);
     });
-    ++page;
-    return true;
+    return pagination.find('a[href]').toArray().some(function(link)
+    {
+        const url = new URL($(link).attr('href'), collection.url);
+        return url.searchParams.get('page') === String(page + 1);
+    });
 }
 
 function fetchPage(collection, page, next)
